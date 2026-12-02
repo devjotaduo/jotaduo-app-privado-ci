@@ -53,7 +53,9 @@ jobs:
             while read -r sha ref; do
               grep -qx "$sha" estado/vistos.txt && continue
               echo "Disparando $ref $sha"
-              gh workflow run tests.yaml -f ref="$sha" -f origem="$ref"
+              # O GitHub às vezes valida o dispatch contra uma versão antiga do schema de entradas do workflow e
+              # recusa o `origem` com 422; o que importa é o commit, então o dispatch segue sem ele quando preciso.
+              gh workflow run tests.yaml -f ref="$sha" -f origem="$ref" || gh workflow run tests.yaml -f ref="$sha"
               echo "$sha" >> estado/vistos.txt
               n=$((n + 1))
               [ "$n" -ge 10 ] && break # o resto fica para a próxima volta
