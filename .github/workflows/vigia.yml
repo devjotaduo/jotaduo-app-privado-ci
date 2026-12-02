@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SOURCE_REPO: devjotaduo/jotaduo-app-privado
+      SOURCE_REPO: jotaduo2-eng/jotaduo-app-privado
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
