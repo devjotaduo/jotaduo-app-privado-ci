@@ -29,10 +29,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${ github.event_name == 'push' && github.ref_name || inputs.ref }}
+  group: tests-${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
   cancel-in-progress: true
 
-run-name: Tests ${ github.event_name == 'push' && github.ref_name || format('{0} {1}', inputs.origem, inputs.ref) }}
+run-name: Tests ${{ github.event_name == 'push' && github.ref_name || format('{0} {1}', inputs.origem, inputs.ref) }}
 
 jobs:
   start:
@@ -42,16 +42,16 @@ jobs:
     timeout-minutes: 5
     environment: ci
     outputs:
-      ref: ${ steps.ref.outputs.ref }}
-      sha: ${ steps.ref.outputs.sha }}
-      check: ${ steps.check.outputs.id }}
+      ref: ${{ steps.ref.outputs.ref }}
+      sha: ${{ steps.ref.outputs.sha }}
+      check: ${{ steps.check.outputs.id }}
     steps:
       - name: Resolver o ref e o commit da origem
         id: ref
         env:
-          EVENT_NAME: ${ github.event_name }}
-          TRIGGER_BRANCH: ${ github.ref_name }}
-          INPUT_REF: ${ inputs.ref }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_BRANCH: ${{ github.ref_name }}
+          INPUT_REF: ${{ inputs.ref }}
         run: |
           if [ "$EVENT_NAME" != push ]; then
             echo "ref=$INPUT_REF" >> "$GITHUB_OUTPUT"
@@ -72,17 +72,17 @@ jobs:
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${ env.APP_ID }}
-          private-key: ${ secrets.CI_APP_PRIVATE_KEY }}
-          owner: ${ env.SOURCE_OWNER }}
-          repositories: ${ env.SOURCE_REPO }}
+          app-id: ${{ env.APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${{ env.SOURCE_OWNER }}
+          repositories: ${{ env.SOURCE_REPO }}
           permission-checks: write
       - name: Publicar o check pendente
         id: check
         env:
-          GH_TOKEN: ${ steps.app.outputs.token }}
-          SHA: ${ steps.ref.outputs.sha }}
-          RUN_URL: ${ github.server_url }}/${ github.repository }}/actions/runs/${ github.run_id }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ steps.ref.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -n "$SHA" ] || { echo "Sem commit exato: o check fica só nesta execução."; exit 0; }
           id="$(gh api "repos/$SOURCE_OWNER/$SOURCE_REPO/check-runs" \
@@ -100,8 +100,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jotaduo2-eng/jotaduo-app-privado
-          ref: ${ needs.start.outputs.ref }}
-          ssh-key: ${ secrets.SOURCE_DEPLOY_KEY }}
+          ref: ${{ needs.start.outputs.ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           persist-credentials: false
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -111,7 +111,7 @@ jobs:
       - name: Install dependencies
         # Os pacotes do Twenty vêm do registro do fork (npm.jotaduo.com), que exige o token de leitura.
         env:
-          NPM_JOTADUO_TOKEN: ${ secrets.NPM_JOTADUO_TOKEN }}
+          NPM_JOTADUO_TOKEN: ${{ secrets.NPM_JOTADUO_TOKEN }}
         run: |
           test -n "$NPM_JOTADUO_TOKEN" || { echo "falta o segredo NPM_JOTADUO_TOKEN neste repositório"; exit 1; }
           corepack yarn install --immutable
@@ -139,18 +139,18 @@ jobs:
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${ env.APP_ID }}
-          private-key: ${ secrets.CI_APP_PRIVATE_KEY }}
-          owner: ${ env.SOURCE_OWNER }}
-          repositories: ${ env.SOURCE_REPO }}
+          app-id: ${{ env.APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${{ env.SOURCE_OWNER }}
+          repositories: ${{ env.SOURCE_REPO }}
           permission-checks: write
       - name: Concluir o check
         env:
-          GH_TOKEN: ${ steps.app.outputs.token }}
-          SHA: ${ needs.start.outputs.sha }}
-          CHECK: ${ needs.start.outputs.check }}
-          RESULT: ${ needs.test.result }}
-          RUN_URL: ${ github.server_url }}/${ github.repository }}/actions/runs/${ github.run_id }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ needs.start.outputs.sha }}
+          CHECK: ${{ needs.start.outputs.check }}
+          RESULT: ${{ needs.test.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -n "$SHA" ] || exit 0
           conclusion=failure
@@ -179,7 +179,7 @@ jobs:
     steps:
       - name: Apagar a branch de disparo
         env:
-          GH_TOKEN: ${ github.token }}
-          REPO: ${ github.repository }}
-          BRANCH: ${ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
         run: gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" || true
