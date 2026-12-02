@@ -1,6 +1,7 @@
 name: Tests
 
-# Testa o repositório privado devjotaduo/jotaduo-app-privado em runners hospedados pelo GitHub (gratuitos em repositório público).
+# Testa o repositório privado jotaduo2-eng/jotaduo-app-privado em runners hospedados pelo GitHub (gratuitos em repositório público).
+# O resultado volta ao commit da origem como o check run "ci-publico", que é o check que a proteção da main exige.
 # Disparo: o Vigia (vigia.yml) a cada 10 minutos, à mão, ou push em run/pr-<número>-<commit>-<execução>-<tentativa> (merge do pull request) ou
 # run/sha-<commit>-<execução>-<tentativa> (commit da main), feito pelo ci-hospedado.yml da origem com uma chave de deploy.
 on:
@@ -19,63 +20,88 @@ on:
         type: string
 
 env:
-  SOURCE_REPO: devjotaduo/jotaduo-app-privado
+  SOURCE_OWNER: jotaduo2-eng
+  SOURCE_REPO: jotaduo-app-privado
+  APP_ID: 5912992
+  CHECK_TITLE: typecheck, lint, testes do editor e do app
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
+  group: tests-${ github.event_name == 'push' && github.ref_name || inputs.ref }}
   cancel-in-progress: true
 
-run-name: Tests ${{ github.event_name == 'push' && github.ref_name || format('{0} {1}', inputs.origem, inputs.ref) }}
+run-name: Tests ${ github.event_name == 'push' && github.ref_name || format('{0} {1}', inputs.origem, inputs.ref) }}
 
 jobs:
-  plan:
+  start:
+    # Resolve o commit da origem e publica o check run pendente. A chave do App só existe neste job e no
+    # report, que não executam o código baixado; o job de teste não referencia segredo do App.
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: ci
     outputs:
-      ref: ${{ steps.ref.outputs.ref }}
+      ref: ${ steps.ref.outputs.ref }}
+      sha: ${ steps.ref.outputs.sha }}
+      check: ${ steps.check.outputs.id }}
     steps:
-      - name: Resolver o ref da origem
+      - name: Resolver o ref e o commit da origem
         id: ref
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_BRANCH: ${{ github.ref_name }}
-          INPUT_REF: ${{ inputs.ref }}
+          EVENT_NAME: ${ github.event_name }}
+          TRIGGER_BRANCH: ${ github.ref_name }}
+          INPUT_REF: ${ inputs.ref }}
         run: |
-          if [ "$EVENT_NAME" != push ]; then echo "ref=$INPUT_REF" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if [[ "$TRIGGER_BRANCH" =~ ^run/pr-([0-9]+)-[0-9a-f]{40}-[0-9]+-[0-9]+$ ]]; then
+          if [ "$EVENT_NAME" != push ]; then
+            echo "ref=$INPUT_REF" >> "$GITHUB_OUTPUT"
+            # Só um commit exato vira check run: sem sha não há onde publicar.
+            if [[ "$INPUT_REF" =~ ^[0-9a-f]{40}$ ]]; then echo "sha=$INPUT_REF" >> "$GITHUB_OUTPUT"; fi
+            exit 0
+          fi
+          if [[ "$TRIGGER_BRANCH" =~ ^run/pr-([0-9]+)-([0-9a-f]{40})-[0-9]+-[0-9]+$ ]]; then
             echo "ref=refs/pull/${BASH_REMATCH[1]}/merge" >> "$GITHUB_OUTPUT"
+            echo "sha=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
           elif [[ "$TRIGGER_BRANCH" =~ ^run/sha-([0-9a-f]{40})-[0-9]+-[0-9]+$ ]]; then
             echo "ref=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "sha=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           else
             echo "Branch de disparo inválida."; exit 1
           fi
-      - name: Status pendente no commit da origem
+      - name: Token do App
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${ env.APP_ID }}
+          private-key: ${ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${ env.SOURCE_OWNER }}
+          repositories: ${ env.SOURCE_REPO }}
+          permission-checks: write
+      - name: Publicar o check pendente
+        id: check
         env:
-          STATUS_TOKEN: ${{ secrets.STATUS_TOKEN }}
-          SHA: ${{ steps.ref.outputs.ref }}
-          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${ steps.app.outputs.token }}
+          SHA: ${ steps.ref.outputs.sha }}
+          RUN_URL: ${ github.server_url }}/${ github.repository }}/actions/runs/${ github.run_id }}
         run: |
-          # Só com um commit exato (o Vigia dispara assim) e com o token de status configurado.
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] && [ -n "$STATUS_TOKEN" ] || exit 0
-          code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$SOURCE_REPO/statuses/$SHA" \
-            -d "{\"state\":\"pending\",\"context\":\"testes-hospedados\",\"description\":\"Rodando em $GITHUB_REPOSITORY\",\"target_url\":\"$URL\"}")
-          [ "$code" = 201 ] || echo "::warning::Status não publicado em $SOURCE_REPO: HTTP $code (401 token inválido; 403/404 sem Commit statuses nesse repositório). Segredo com ${#STATUS_TOKEN} caracteres, começa com github_pat_: $([[ "$STATUS_TOKEN" == github_pat_* ]] && echo sim || echo não)."
+          [ -n "$SHA" ] || { echo "Sem commit exato: o check fica só nesta execução."; exit 0; }
+          id="$(gh api "repos/$SOURCE_OWNER/$SOURCE_REPO/check-runs" \
+            -f name=ci-publico -f head_sha="$SHA" -f status=in_progress -f details_url="$RUN_URL" \
+            -f "output[title]=$CHECK_TITLE" -f "output[summary]=Em andamento." --jq .id)"
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo 'resposta sem id do check'; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   test:
-    needs: plan
+    needs: start
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout da origem
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: devjotaduo/jotaduo-app-privado
-          ref: ${{ needs.plan.outputs.ref }}
-          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          repository: jotaduo2-eng/jotaduo-app-privado
+          ref: ${ needs.start.outputs.ref }}
+          ssh-key: ${ secrets.SOURCE_DEPLOY_KEY }}
           persist-credentials: false
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -85,7 +111,7 @@ jobs:
       - name: Install dependencies
         # Os pacotes do Twenty vêm do registro do fork (npm.jotaduo.com), que exige o token de leitura.
         env:
-          NPM_JOTADUO_TOKEN: ${{ secrets.NPM_JOTADUO_TOKEN }}
+          NPM_JOTADUO_TOKEN: ${ secrets.NPM_JOTADUO_TOKEN }}
         run: |
           test -n "$NPM_JOTADUO_TOKEN" || { echo "falta o segredo NPM_JOTADUO_TOKEN neste repositório"; exit 1; }
           corepack yarn install --immutable
@@ -93,28 +119,55 @@ jobs:
         run: node scripts/twenty-patch/tooling/release.mjs --validate-only
       - name: Validate patch installer syntax
         run: bash -n scripts/twenty-patch/tooling/install-release.sh
+      - name: Install editor dependencies
+        # Suítes do editor (render/), independentes do Twenty: uma regressão ali reprova o check.
+        run: npm ci --prefix render
+      - name: Editor tests
+        run: npm test --prefix render
       - name: Required checks
         run: corepack yarn check
 
-  status:
-    needs: [plan, test]
+  report:
+    # Conclui o check run no commit da origem: é este veredito que a proteção da main lê.
+    needs: [start, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: ci
     steps:
-      - name: Resultado no commit da origem
+      - name: Token do App
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${ env.APP_ID }}
+          private-key: ${ secrets.CI_APP_PRIVATE_KEY }}
+          owner: ${ env.SOURCE_OWNER }}
+          repositories: ${ env.SOURCE_REPO }}
+          permission-checks: write
+      - name: Concluir o check
         env:
-          STATUS_TOKEN: ${{ secrets.STATUS_TOKEN }}
-          SHA: ${{ needs.plan.outputs.ref }}
-          RESULT: ${{ needs.test.result }}
-          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${ steps.app.outputs.token }}
+          SHA: ${ needs.start.outputs.sha }}
+          CHECK: ${ needs.start.outputs.check }}
+          RESULT: ${ needs.test.result }}
+          RUN_URL: ${ github.server_url }}/${ github.repository }}/actions/runs/${ github.run_id }}
         run: |
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] && [ -n "$STATUS_TOKEN" ] || exit 0
-          case "$RESULT" in success) state=success ;; cancelled) state=error ;; *) state=failure ;; esac
-          code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$SOURCE_REPO/statuses/$SHA" \
-            -d "{\"state\":\"$state\",\"context\":\"testes-hospedados\",\"description\":\"Testes: $RESULT\",\"target_url\":\"$URL\"}")
-          [ "$code" = 201 ] || echo "::warning::Status não publicado em $SOURCE_REPO: HTTP $code (401 token inválido; 403/404 sem Commit statuses nesse repositório). Segredo com ${#STATUS_TOKEN} caracteres, começa com github_pat_: $([[ "$STATUS_TOKEN" == github_pat_* ]] && echo sim || echo não)."
+          [ -n "$SHA" ] || exit 0
+          conclusion=failure
+          [ "$RESULT" = success ] && conclusion=success
+          [ "$RESULT" = cancelled ] && conclusion=cancelled
+          summary="Testes: $RESULT"
+          target=(-X POST "repos/$SOURCE_OWNER/$SOURCE_REPO/check-runs" -f head_sha="$SHA")
+          if [[ "$CHECK" =~ ^[0-9]+$ ]]; then
+            target=(-X PATCH "repos/$SOURCE_OWNER/$SOURCE_REPO/check-runs/$CHECK")
+          fi
+          for try in 1 2 3; do
+            gh api "${target[@]}" -f name=ci-publico -f status=completed -f conclusion="$conclusion" \
+              -f details_url="$RUN_URL" -f "output[title]=$CHECK_TITLE" -f "output[summary]=$summary" > /dev/null && break
+            [ "$try" = 3 ] && { echo 'não foi possível concluir o check ci-publico'; exit 1; }
+            sleep 10
+          done
+          echo "ci-publico: $conclusion em $SHA"
 
   limpar:
     needs: test
@@ -126,7 +179,7 @@ jobs:
     steps:
       - name: Apagar a branch de disparo
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${ github.token }}
+          REPO: ${ github.repository }}
+          BRANCH: ${ github.ref_name }}
         run: gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" || true
