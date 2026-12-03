@@ -1,0 +1,28 @@
+name: Diag scope do STATUS_TOKEN
+
+# Medicao: qual e o escopo do secret STATUS_TOKEN no espelho? Nao imprime o valor do
+# token: so o cabecalho de escopo e o codigo HTTP de cada chamada.
+on:
+  push:
+    branches:
+      - 'diag/status-token-scope'
+
+permissions: {}
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Consultar a API com o STATUS_TOKEN
+        env:
+          TOKEN: ${{ secrets.STATUS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "STATUS_TOKEN vazio"; exit 0; fi
+          for alvo in user repos/devjotaduo/jotaduo-app-privado-ci repos/jotaduo2-eng/jotaduo-app-privado; do
+            echo "=== $alvo ==="
+            curl -sS -D - -o /dev/null -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/$alvo" | grep -i -E "^HTTP/|^x-oauth-scopes|^x-accepted-oauth-scopes" | tr -d "\r"
+            echo "--- corpo (sem o token) ---"
+            curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/$alvo" | head -c 400 | sed -E 's/"token"[^,]*/"token":"(oculto)"/g'
+            echo
+          done
