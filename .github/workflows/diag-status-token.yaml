@@ -1,7 +1,7 @@
 name: Diag scope do STATUS_TOKEN
 
-# Medicao: qual e o escopo do secret STATUS_TOKEN no espelho? Nao imprime o valor do
-# token: so o cabecalho de escopo e o codigo HTTP de cada chamada.
+# Medicao: quais permocoes o secret STATUS_TOKEN tem no espelho? Nao imprime o valor
+# do token: so o objeto permissions e o role_name da API.
 on:
   push:
     branches:
@@ -14,15 +14,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Consultar a API com o STATUS_TOKEN
+      - name: Permissoes do STATUS_TOKEN no espelho
         env:
           TOKEN: ${{ secrets.STATUS_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then echo "STATUS_TOKEN vazio"; exit 0; fi
-          for alvo in user repos/devjotaduo/jotaduo-app-privado-ci repos/jotaduo2-eng/jotaduo-app-privado; do
-            echo "=== $alvo ==="
-            curl -sS -D - -o /dev/null -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/$alvo" | grep -i -E "^HTTP/|^x-oauth-scopes|^x-accepted-oauth-scopes" | tr -d "\r"
-            echo "--- corpo (sem o token) ---"
-            curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/$alvo" | head -c 400 | sed -E 's/"token"[^,]*/"token":"(oculto)"/g'
-            echo
-          done
+          echo "=== identidade ==="
+          curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/user | jq '{login, id, type}'
+          echo "=== permissoes no espelho ==="
+          curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/devjotaduo/jotaduo-app-privado-ci | jq '{full_name, private, default_branch, role_name, permissions}'
+          echo "=== cabecalhos de escopo (vazio = token fine-grained) ==="
+          curl -sS -D - -o /dev/null -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/user | grep -i -E "oauth|accepted" | tr -d "\r" || echo "(sem cabecalho de escopo)"
+          echo "=== leitura da origem privada com o mesmo token ==="
+          curl -sS -o /dev/null -w "origem=%{http_code}\n" -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/jotaduo2-eng/jotaduo-app-privado
