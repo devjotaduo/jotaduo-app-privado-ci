@@ -2,8 +2,11 @@ name: Tests
 
 # Testa o repositório privado jotaduo2-eng/jotaduo-app-privado em runners hospedados pelo GitHub (gratuitos em repositório público).
 # O resultado volta ao commit da origem como o check run "ci-publico", que é o check que a proteção da main exige.
-# Disparo: o Vigia (vigia.yml) a cada 10 minutos, à mão, ou push em run/pr-<número>-<commit>-<execução>-<tentativa> (merge do pull request) ou
-# run/sha-<commit>-<execução>-<tentativa> (commit da main), feito pelo ci-hospedado.yml da origem com uma chave de deploy.
+# Disparo: o Vigia (vigia.yml), que olha a origem num schedule de 10 minutos (a hora exata não é garantida: o intervalo
+# real medido em 03/12/2026 foi de 10 a 23 minutos, com média de 15,9); ou à mão; ou push em
+# run/pr-<número>-<commit>-<execução>-<tentativa> (merge do pull request) ou run/sha-<commit>-<execução>-<tentativa>
+# (commit da main). Esse último disparo está DESLIGADO: o workflow ci-hospedado.yml da origem não existe e o secret
+# CI_TRIGGER_KEY não está em nenhum dos dois repositórios. Ver o README.
 on:
   push:
     branches:
